@@ -144,12 +144,16 @@ fun App(modifier: Modifier = Modifier) {
                     val provider = when {
                         fine && manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ->
                             LocationManager.GPS_PROVIDER
+
                         coarse && manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ->
                             LocationManager.NETWORK_PROVIDER
+
                         manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ->
                             LocationManager.GPS_PROVIDER
+
                         manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ->
                             LocationManager.NETWORK_PROVIDER
+
                         else -> null
                     }
                     if (provider != null) {
@@ -173,7 +177,14 @@ fun App(modifier: Modifier = Modifier) {
                                         lon = loc.longitude
                                         manager.removeUpdates(this)
                                     }
-                                    override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+
+                                    override fun onStatusChanged(
+                                        provider: String?,
+                                        status: Int,
+                                        extras: android.os.Bundle?
+                                    ) {
+                                    }
+
                                     override fun onProviderEnabled(provider: String) {}
                                     override fun onProviderDisabled(provider: String) {}
                                 }
@@ -229,6 +240,8 @@ fun App(modifier: Modifier = Modifier) {
     var feels by remember { mutableStateOf<List<String>>(emptyList()) }
     var codes by remember { mutableStateOf<List<Int>>(emptyList()) }
     var precipitation by remember { mutableStateOf<List<String>>(emptyList()) }
+    var snowfall by remember { mutableStateOf<List<String>>(emptyList()) }
+    var wind by remember { mutableStateOf<List<String>>(emptyList()) }
     var currentTemperature by remember { mutableStateOf("__") }
     var currentFeelsLike by remember { mutableStateOf("__") }
     var currentWeatherCode by remember { mutableIntStateOf(0) }
@@ -236,7 +249,7 @@ fun App(modifier: Modifier = Modifier) {
     suspend fun refresh() {
         if (lat == 0.0 && lon == 0.0) return
         val url =
-            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,apparent_temperature,weather_code,precipitation&forecast_days=7&timezone=auto"
+            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,wind_speed_10m,apparent_temperature,weather_code,precipitation,snowfall&forecast_days=7&timezone=auto"
         val response = withContext(Dispatchers.IO) { URL(url).readText() }
         val json = JSONObject(response)
         val current = json.getJSONObject("current")
@@ -245,15 +258,19 @@ fun App(modifier: Modifier = Modifier) {
         currentWeatherCode = current.getInt("weather_code")
         val hourly = json.getJSONObject("hourly")
         val times = hourly.getJSONArray("time")
+        val windArray = hourly.getJSONArray("wind_speed_10m")
         val temps = hourly.getJSONArray("temperature_2m")
         val feelsArray = hourly.getJSONArray("apparent_temperature")
         val codesArray = hourly.getJSONArray("weather_code")
         val precipArray = hourly.getJSONArray("precipitation")
+        val snowArray = hourly.getJSONArray("snowfall")
         forecastTimes = (0 until times.length()).map { LocalDateTime.parse(times.getString(it)) }
         temperatures = (0 until temps.length()).map { temps.getString(it) }
         feels = (0 until feelsArray.length()).map { feelsArray.getString(it) }
         codes = (0 until codesArray.length()).map { codesArray.getInt(it) }
         precipitation = (0 until precipArray.length()).map { precipArray.getString(it) }
+        snowfall = (0 until snowArray.length()).map { snowArray.getString(it) }
+        wind = (0 until windArray.length()).map { windArray.getString(it) }
         val now = LocalDateTime.now()
         val currentIndex = forecastTimes.indexOfFirst { time ->
             time.year == now.year && time.monthValue == now.monthValue && time.dayOfMonth == now.dayOfMonth && time.hour == now.hour
@@ -427,22 +444,58 @@ fun App(modifier: Modifier = Modifier) {
                         }
                     })
             }
-            val precipText = precipitation.getOrNull(selectedHour) ?: "0"
-            Text(
-                text = "$precipText% chance of rain",
+            val precipVal = precipitation.getOrNull(selectedHour)?.toDoubleOrNull() ?: 0.0
+            val snowVal = snowfall.getOrNull(selectedHour)?.toDoubleOrNull() ?: 0.0
+            val windVal = wind.getOrNull(selectedHour)?.toDoubleOrNull() ?: 0.0
+            val hasPrecip = precipVal > 0.0 || snowVal > 0.0
+            val isSnow = snowVal > precipVal || (weatherCode in listOf(71, 73, 75, 77, 85, 86))
+            val precipText = if (isSnow) precipVal.toString() else precipitation.getOrNull(selectedHour) ?: "0"
+            val totalPrecipAmount = if (isSnow) snowVal else precipVal
+            val precipTypeWord = if (isSnow) "snow" else "rain"
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = subtextTopPadding)
                     .alpha(subtextAlpha),
-                style = TextStyle(
-                    fontSize = subtextSize,
-                    fontFamily = jetbrainsmono,
-                    color = Color(0xFF1A1A1A),
-                    fontWeight = FontWeight(500),
-                    textAlign = TextAlign.Center,
-                    letterSpacing = 2.sp
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (hasPrecip) {
+                    Text(
+                        text = "$precipText% chance of $precipTypeWord",
+                        style = TextStyle(
+                            fontSize = subtextSize,
+                            fontFamily = jetbrainsmono,
+                            color = Color(0xFF1A1A1A),
+                            fontWeight = FontWeight(500),
+                            textAlign = TextAlign.Center,
+                            letterSpacing = 2.sp
+                        )
+                    )
+                    Text(
+                        text = "$totalPrecipAmount mm",
+                        style = TextStyle(
+                            fontSize = subtextSize * 0.8f,
+                            fontFamily = jetbrainsmono,
+                            color = Color(0xFF1A1A1A).copy(alpha = 0.8f),
+                            fontWeight = FontWeight(400),
+                            textAlign = TextAlign.Center,
+                            letterSpacing = 1.5.sp
+                        )
+                    )
+                }
+                Text(
+                    text = "wind speed: $windVal",
+                    style = TextStyle(
+                        fontSize = subtextSize * 0.8f,
+                        fontFamily = jetbrainsmono,
+                        color = Color(0xFF1A1A1A).copy(alpha = 0.8f),
+                        fontWeight = FontWeight(400),
+                        textAlign = TextAlign.Center,
+                        letterSpacing = 1.5.sp
+                    )
                 )
-            )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()

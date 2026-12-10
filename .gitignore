@@ -10,3 +10,4 @@ run_tablet.sh
 .externalNativeBuild
 .cxx
 local.properties
+swipr_icon.svg
