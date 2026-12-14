@@ -206,8 +206,8 @@ fun StormEffect(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun WeatherEffects(weatherCode: Int, modifier: Modifier = Modifier, precipitation: Double = 0.0, snowfall: Double = 0.0) {
-    val isRaining = precipitation >= 20.0
+fun WeatherEffects(weatherCode: Int, modifier: Modifier = Modifier, precipitationProbability: Double = 0.0, snowfall: Double = 0.0) {
+    val isRaining = precipitationProbability >= 20.0
     val isSnowing = snowfall >= 20.0
     when (weatherCode) {
         0 -> ClearEffect(modifier = modifier)

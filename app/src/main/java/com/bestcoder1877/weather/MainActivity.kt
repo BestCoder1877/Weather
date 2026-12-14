@@ -240,6 +240,7 @@ fun App(modifier: Modifier = Modifier) {
     var feels by remember { mutableStateOf<List<String>>(emptyList()) }
     var codes by remember { mutableStateOf<List<Int>>(emptyList()) }
     var precipitation by remember { mutableStateOf<List<String>>(emptyList()) }
+    var precipitationProbability by remember { mutableStateOf<List<String>>(emptyList()) }
     var snowfall by remember { mutableStateOf<List<String>>(emptyList()) }
     var wind by remember { mutableStateOf<List<String>>(emptyList()) }
     var currentTemperature by remember { mutableStateOf("__") }
@@ -249,7 +250,7 @@ fun App(modifier: Modifier = Modifier) {
     suspend fun refresh() {
         if (lat == 0.0 && lon == 0.0) return
         val url =
-            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,wind_speed_10m,apparent_temperature,weather_code,precipitation,snowfall&forecast_days=7&timezone=auto"
+            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,cloud_cover,wind_speed_10m,apparent_temperature,weather_code,precipitation,precipitation_probability,snowfall&forecast_days=7&timezone=auto"
         val response = withContext(Dispatchers.IO) { URL(url).readText() }
         val json = JSONObject(response)
         val current = json.getJSONObject("current")
@@ -263,12 +264,16 @@ fun App(modifier: Modifier = Modifier) {
         val feelsArray = hourly.getJSONArray("apparent_temperature")
         val codesArray = hourly.getJSONArray("weather_code")
         val precipArray = hourly.getJSONArray("precipitation")
+        val precipProbArray = hourly.getJSONArray("precipitation_probability")
         val snowArray = hourly.getJSONArray("snowfall")
         forecastTimes = (0 until times.length()).map { LocalDateTime.parse(times.getString(it)) }
         temperatures = (0 until temps.length()).map { temps.getString(it) }
         feels = (0 until feelsArray.length()).map { feelsArray.getString(it) }
         codes = (0 until codesArray.length()).map { codesArray.getInt(it) }
         precipitation = (0 until precipArray.length()).map { precipArray.getString(it) }
+        precipitationProbability = (0 until precipProbArray.length()).map {
+            if (precipProbArray.isNull(it)) "" else precipProbArray.getString(it)
+        }
         snowfall = (0 until snowArray.length()).map { snowArray.getString(it) }
         wind = (0 until windArray.length()).map { windArray.getString(it) }
         val now = LocalDateTime.now()
@@ -390,8 +395,11 @@ fun App(modifier: Modifier = Modifier) {
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.15f))
         )
-        val precipValue = precipitation.getOrNull(selectedHour)?.toDoubleOrNull() ?: 0.0
-        WeatherEffects(weatherCode, Modifier.fillMaxSize(), precipValue)
+        val precipAmount = precipitation.getOrNull(selectedHour)?.toDoubleOrNull() ?: 0.0
+        // Probability unavailable (null): fall back to any measured precipitation.
+        val precipProbabilityValue = precipitationProbability.getOrNull(selectedHour)?.toDoubleOrNull()
+            ?: if (precipAmount > 0.0) 100.0 else 0.0
+        WeatherEffects(weatherCode, Modifier.fillMaxSize(), precipProbabilityValue)
         val scale by animateFloatAsState(
             targetValue = if (swiped) 10f else 1f,
             animationSpec = tween(800),
@@ -449,10 +457,10 @@ fun App(modifier: Modifier = Modifier) {
             val windVal = wind.getOrNull(selectedHour)?.toDoubleOrNull() ?: 0.0
             val hasPrecip = precipVal > 0.0 || snowVal > 0.0
             val isSnow = snowVal > precipVal || (weatherCode in listOf(71, 73, 75, 77, 85, 86))
-            val precipText = if (isSnow) precipVal.toString() else precipitation.getOrNull(selectedHour) ?: "0"
+            val precipText = precipitationProbability.getOrNull(selectedHour)?.takeIf { it.isNotBlank() }
+                ?: if (precipVal > 0.0) "100" else "0"
             val totalPrecipAmount = if (isSnow) snowVal else precipVal
             val precipTypeWord = if (isSnow) "snow" else "rain"
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
