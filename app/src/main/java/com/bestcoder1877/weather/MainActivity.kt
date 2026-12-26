@@ -243,6 +243,8 @@ fun App(modifier: Modifier = Modifier) {
     var precipitationProbability by remember { mutableStateOf<List<String>>(emptyList()) }
     var snowfall by remember { mutableStateOf<List<String>>(emptyList()) }
     var wind by remember { mutableStateOf<List<String>>(emptyList()) }
+    var sunrises by remember { mutableStateOf<List<LocalDateTime?>>(emptyList()) }
+    var sunsets by remember { mutableStateOf<List<LocalDateTime?>>(emptyList()) }
     var currentTemperature by remember { mutableStateOf("__") }
     var currentFeelsLike by remember { mutableStateOf("__") }
     var currentWeatherCode by remember { mutableIntStateOf(0) }
@@ -250,7 +252,7 @@ fun App(modifier: Modifier = Modifier) {
     suspend fun refresh() {
         if (lat == 0.0 && lon == 0.0) return
         val url =
-            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,cloud_cover,wind_speed_10m,apparent_temperature,weather_code,precipitation,precipitation_probability,snowfall&forecast_days=7&timezone=auto"
+            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,cloud_cover,wind_speed_10m,apparent_temperature,weather_code,precipitation,precipitation_probability,snowfall&daily=sunrise,sunset&forecast_days=7&timezone=auto"
         val response = withContext(Dispatchers.IO) { URL(url).readText() }
         val json = JSONObject(response)
         val current = json.getJSONObject("current")
@@ -266,6 +268,9 @@ fun App(modifier: Modifier = Modifier) {
         val precipArray = hourly.getJSONArray("precipitation")
         val precipProbArray = hourly.getJSONArray("precipitation_probability")
         val snowArray = hourly.getJSONArray("snowfall")
+        val daily = json.getJSONObject("daily")
+        val sunriseArray = daily.getJSONArray("sunrise")
+        val sunsetArray = daily.getJSONArray("sunset")
         forecastTimes = (0 until times.length()).map { LocalDateTime.parse(times.getString(it)) }
         temperatures = (0 until temps.length()).map { temps.getString(it) }
         feels = (0 until feelsArray.length()).map { feelsArray.getString(it) }
@@ -276,6 +281,12 @@ fun App(modifier: Modifier = Modifier) {
         }
         snowfall = (0 until snowArray.length()).map { snowArray.getString(it) }
         wind = (0 until windArray.length()).map { windArray.getString(it) }
+        sunrises = (0 until sunriseArray.length()).map {
+            if (sunriseArray.isNull(it)) null else LocalDateTime.parse(sunriseArray.getString(it))
+        }
+        sunsets = (0 until sunsetArray.length()).map {
+            if (sunsetArray.isNull(it)) null else LocalDateTime.parse(sunsetArray.getString(it))
+        }
         val now = LocalDateTime.now()
         val currentIndex = forecastTimes.indexOfFirst { time ->
             time.year == now.year && time.monthValue == now.monthValue && time.dayOfMonth == now.dayOfMonth && time.hour == now.hour
@@ -491,6 +502,40 @@ fun App(modifier: Modifier = Modifier) {
                             letterSpacing = 1.5.sp
                         )
                     )
+                }
+                val selectedTime = forecastTimes.getOrNull(selectedHour)
+                if (selectedTime != null) {
+                    val dayIndex = sunrises.indexOfFirst { it?.toLocalDate() == selectedTime.toLocalDate() }
+                    val sunrise = sunrises.getOrNull(dayIndex)
+                    val sunset = sunsets.getOrNull(dayIndex)
+                    sunrise?.takeIf { it.hour == selectedTime.hour }?.let {
+                        val hour = if (it.hour % 12 == 0) 12 else it.hour % 12
+                        Text(
+                            text = "sunrise: $hour:${it.minute.toString().padStart(2, '0')} ${if (it.hour < 12) "AM" else "PM"}",
+                            style = TextStyle(
+                                fontSize = subtextSize * 0.8f,
+                                fontFamily = jetbrainsmono,
+                                color = Color(0xFF1A1A1A).copy(alpha = 0.8f),
+                                fontWeight = FontWeight(400),
+                                textAlign = TextAlign.Center,
+                                letterSpacing = 1.5.sp
+                            )
+                        )
+                    }
+                    sunset?.takeIf { it.hour == selectedTime.hour }?.let {
+                        val hour = if (it.hour % 12 == 0) 12 else it.hour % 12
+                        Text(
+                            text = "sunset: $hour:${it.minute.toString().padStart(2, '0')} ${if (it.hour < 12) "AM" else "PM"}",
+                            style = TextStyle(
+                                fontSize = subtextSize * 0.8f,
+                                fontFamily = jetbrainsmono,
+                                color = Color(0xFF1A1A1A).copy(alpha = 0.8f),
+                                fontWeight = FontWeight(400),
+                                textAlign = TextAlign.Center,
+                                letterSpacing = 1.5.sp
+                            )
+                        )
+                    }
                 }
                 Text(
                     text = "wind speed: $windVal",
